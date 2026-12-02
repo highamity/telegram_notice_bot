@@ -1,7 +1,7 @@
 """Integration test for bot command handlers with mock Update."""
 
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import bot
@@ -9,7 +9,13 @@ from date_parser import KST, get_now_kst
 from storage import NoticeStore
 
 
-def make_mock_update(chat_id: int, text: str, user_id: int = 1234, user_name: str = "테스터"):
+def make_mock_update(
+    chat_id: int,
+    text: str,
+    user_id: int = 1234,
+    user_name: str = "테스터",
+    chat_type: str = "private",
+):
     update = MagicMock()
     msg = MagicMock()
     msg.text = text
@@ -19,6 +25,7 @@ def make_mock_update(chat_id: int, text: str, user_id: int = 1234, user_name: st
     update.effective_message = msg
     chat = MagicMock()
     chat.id = chat_id
+    chat.type = chat_type
     update.effective_chat = chat
     user = MagicMock()
     user.id = user_id
@@ -37,12 +44,14 @@ async def test_bot_dispatch():
         bot.STORE = NoticeStore(db_path)
 
         chat_id = 999
+        future_date = (get_now_kst().date() + timedelta(days=30)).strftime("%Y-%m-%d")
 
         # 0. Test help command (!도움말)
         u_help, msg_help, ctx_help = make_mock_update(chat_id, "!도움말")
         await bot.on_bang_message(u_help, ctx_help)
         assert msg_help.reply_text.called
         assert "공지 및 일정 알림 봇" in msg_help.reply_text.call_args[0][0]
+        assert "같이가" in msg_help.reply_text.call_args[0][0]
 
         # 1. Test schedule registration
         u, msg, ctx = make_mock_update(chat_id, "!일정 9/20 14:00 팀 회의")
@@ -66,7 +75,7 @@ async def test_bot_dispatch():
         assert "일정이 삭제되었습니다" in reply
 
         # 4. Test D-Day registration (future 1-time goal)
-        u, msg, ctx = make_mock_update(chat_id, "!디데이 수능 2026-11-19")
+        u, msg, ctx = make_mock_update(chat_id, f"!디데이 수능 {future_date}")
         await bot.on_bang_message(u, ctx)
         reply = msg.reply_text.call_args[0][0]
         assert "디데이가 저장되었습니다" in reply
@@ -87,7 +96,7 @@ async def test_bot_dispatch():
         assert "일정이 등록되었습니다" in msg_b1.reply_text.call_args[0][0]
         assert "회의B" in msg_b1.reply_text.call_args[0][0]
 
-        u_b2, msg_b2, ctx_b2 = make_mock_update(chat_id, "!디데이 2026-12-25 크리스마스")
+        u_b2, msg_b2, ctx_b2 = make_mock_update(chat_id, f"!디데이 {future_date} 크리스마스")
         await bot.on_bang_message(u_b2, ctx_b2)
         assert "디데이가 저장되었습니다" in msg_b2.reply_text.call_args[0][0]
         assert "크리스마스" in msg_b2.reply_text.call_args[0][0]
@@ -192,6 +201,27 @@ async def test_bot_dispatch():
         assert msg_slot.reply_dice.call_args[1]["emoji"] == "🎰"
         assert msg_slot.reply_text.called
         assert "잭팟" in msg_slot.reply_text.call_args[0][0]
+
+        # 15. Mini App launcher: private chat -> web_app button
+        u_app, msg_app, ctx_app = make_mock_update(chat_id, "!같이가", chat_type="private")
+        await bot.on_bang_message(u_app, ctx_app)
+        assert msg_app.reply_text.called
+        assert "같이가" in msg_app.reply_text.call_args[0][0]
+        kb_private = msg_app.reply_text.call_args[1]["reply_markup"]
+        btn_private = kb_private.inline_keyboard[0][0]
+        assert btn_private.web_app is not None
+        assert btn_private.web_app.url == bot.MINIAPP_URL
+        assert btn_private.url is None
+
+        # 16. Mini App launcher: group chat -> url button (web_app is private-only)
+        u_app_g, msg_app_g, ctx_app_g = make_mock_update(
+            chat_id, "!정산", chat_type="group"
+        )
+        await bot.on_bang_message(u_app_g, ctx_app_g)
+        kb_group = msg_app_g.reply_text.call_args[1]["reply_markup"]
+        btn_group = kb_group.inline_keyboard[0][0]
+        assert btn_group.web_app is None
+        assert btn_group.url == (bot.MINIAPP_TME_LINK or bot.MINIAPP_URL)
 
         print("ALL BOT HANDLER AND WORKER TESTS PASSED!")
 

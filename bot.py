@@ -13,8 +13,15 @@ from datetime import datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
-from telegram import Update
+from telegram import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    MenuButtonWebApp,
+    Update,
+    WebAppInfo,
+)
 from telegram.constants import MessageLimit
+from telegram.error import TelegramError
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 from date_parser import (
@@ -40,6 +47,12 @@ logger = logging.getLogger("notice_bot")
 
 _default_db = Path(__file__).resolve().parent / "notices.db"
 STORE = NoticeStore(Path(os.environ.get("NOTICE_DB_PATH", str(_default_db))))
+
+# "같이가" travel expense Mini App.
+# Inline keyboard web_app buttons work in private chats only, so groups get a
+# t.me direct link (MINIAPP_TME_LINK) when it is configured.
+MINIAPP_URL = os.environ.get("MINIAPP_URL", "https://gachiga-c191a.web.app/#/").strip()
+MINIAPP_TME_LINK = os.environ.get("MINIAPP_TME_LINK", "").strip()
 
 
 def _parse_memory_message(text: str) -> tuple[str | None, str | None]:
@@ -89,6 +102,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "• !포커 — 5장의 카드를 뽑고 포커 족보 판정\n"
         "• !주사위 — 텔레그램 3D 주사위 굴리기 (1~6)\n"
         "• !슬롯 (또는 !슬롯머신) — 텔레그램 슬롯머신 돌리기 (777 잭팟 감지)\n\n"
+        "【여행 정산 🧳】\n"
+        "• !같이가 (또는 !정산) — 여행 경비 정산 미니앱 '같이가' 열기\n\n"
         "💡 팁: '내일 치과'처럼 날짜 단어가 포함된 이름은 따옴표(\"내일 치과\")나 붙여쓰기(내일치과)를 사용하면 더욱 안전합니다.\n\n"
         "【기타】\n"
         "• !도움말 (또는 /help) — 도움말 보기\n\n"
@@ -96,6 +111,47 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
     if update.effective_message:
         await update.effective_message.reply_text(text)
+
+
+async def cmd_miniapp(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Open the '같이가' travel expense app as a Telegram Mini App."""
+    msg = update.effective_message
+    chat = update.effective_chat
+    if msg is None or chat is None:
+        return
+
+    text = "🧳 여행 정산은 '같이가'에서!\n친구들과 여행 경비를 간편하게 나눠보세요."
+
+    if chat.type == "private":
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        "같이가 열기", web_app=WebAppInfo(url=MINIAPP_URL)
+                    )
+                ]
+            ]
+        )
+    else:
+        # Bot API: inline keyboard web_app buttons are available in private chats only.
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        "같이가 열기", url=MINIAPP_TME_LINK or MINIAPP_URL
+                    )
+                ]
+            ]
+        )
+
+    try:
+        await msg.reply_text(text, reply_markup=keyboard)
+    except TelegramError:
+        logger.exception("Mini App button was rejected; falling back to a URL button")
+        fallback = InlineKeyboardMarkup(
+            [[InlineKeyboardButton("같이가 열기", url=MINIAPP_URL)]]
+        )
+        await msg.reply_text(text, reply_markup=fallback)
 
 
 async def cmd_save(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -431,8 +487,14 @@ async def on_bang_message(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     if not raw.startswith("!"):
         return
 
+    logger.info("Bang command from chat %s (%s): %s", chat.id, chat.type, raw[:80])
+
     if raw in ("!도움말", "!도움", "!help"):
         await cmd_start(update, context)
+        return
+
+    if raw in ("!같이가", "!정산"):
+        await cmd_miniapp(update, context)
         return
 
     if raw == "!목록":
@@ -556,6 +618,15 @@ def main() -> None:
 
     async def post_init(app: Application) -> None:
         asyncio.create_task(reminder_worker(app))
+        try:
+            await app.bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(
+                    text="같이가", web_app=WebAppInfo(url=MINIAPP_URL)
+                )
+            )
+            logger.info("Mini App menu button set: %s", MINIAPP_URL)
+        except Exception as e:
+            logger.warning("Failed to set Mini App menu button: %s", e)
 
     app = Application.builder().token(token).post_init(post_init).build()
     app.add_handler(CommandHandler("start", cmd_start))

@@ -13,7 +13,7 @@
 - `.env.example`: 필요한 `TELEGRAM_BOT_TOKEN`과 선택적인 `NOTICE_DB_PATH` 예시다.
 - `README.md`: 사용자 명령, BotFather Privacy Mode 설정, 로컬 실행과 Docker 배포 절차의 기준 문서다.
 
-메시지 처리 순서는 `bot.py`의 `on_bang_message()`가 담당한다. `!기억`은 저장, `!목록`은 키 목록, `!삭제`는 삭제, `!일정`은 일정 등록/조회, `!일정삭제`는 일정 삭제, `!디데이` 및 `!기념일`은 디데이/기념일 등록/목록, `!디데이삭제` 및 `!기념일삭제`는 삭제로 분기하고, 나머지 `!키`는 공지 또는 디데이를 조회한다. 저장과 조회는 항상 `chat.id`를 포함하므로 채팅 간 데이터가 공유되면 안 된다.
+메시지 처리 순서는 `bot.py`의 `on_bang_message()`가 담당한다. `!기억`은 저장, `!목록`은 키 목록, `!삭제`는 삭제, `!일정`은 일정 등록/조회, `!일정삭제`는 일정 삭제, `!디데이` 및 `!기념일`은 디데이/기념일 등록/목록, `!디데이삭제` 및 `!기념일삭제`는 삭제, `!같이가` 및 `!정산`은 여행 정산 미니앱 버튼 안내로 분기하고, 나머지 `!키`는 공지 또는 디데이를 조회한다. 저장과 조회는 항상 `chat.id`를 포함하므로 채팅 간 데이터가 공유되면 안 된다.
 
 ## 개발 규칙
 
@@ -22,6 +22,7 @@
 - 디데이/기념일 계산 시 과거 날짜는 시작 당일을 1일로 계산한다.
 - 매년 반복 기념일은 과거일, 키워드(생일, 생신, 결혼, 기념일, 주년 등), 또는 `!기념일` 명령어로 자동 판별하여 매년 해당 날짜 오전 09:00 KST에 자동 알림을 발송한다.
 - 텔레그램 메시지는 최대 길이를 넘을 수 있으므로 긴 공지 응답은 `_reply_long()`을 통해 나눠 전송한다.
+- 텔레그램 인라인 `web_app` 버튼은 1:1 채팅에서만 동작한다. 그룹 채팅에서는 `url` 버튼(`MINIAPP_TME_LINK`, 없으면 `MINIAPP_URL`)으로 분기한다. 미니앱 주소는 `MINIAPP_URL`/`MINIAPP_TME_LINK` 환경변수로 관리하고 하드코딩하지 않는다.
 - DB 스키마 또는 쿼리를 바꿀 때에는 기존 `notices.db`가 있는 배포를 고려한다. 채팅 범위(`chat_id`)와 `(chat_id, key)` 고유성은 유지한다.
 - 동기 SQLite 호출을 텔레그램의 async 핸들러에서 직접 실행하지 않는다. `NoticeStore`의 락 및 `asyncio.to_thread()` 패턴을 유지한다.
 - `.env`, 봇 토큰, `*.db` 파일은 절대 커밋하거나 로그에 노출하지 않는다. `.env.example`에는 값이 아닌 형식만 둔다.
@@ -32,11 +33,12 @@
 Python 코드 변경 후 최소한 아래를 실행한다.
 
 ```powershell
-python -m py_compile bot.py storage.py date_parser.py
+python -m py_compile bot.py storage.py date_parser.py fun_features.py
 python test_date_parser.py
 python test_storage.py
 python test_bot_handlers.py
 python test_chat_isolation.py
+python test_fun_features.py
 ```
 
 봇 동작을 수동 확인할 때는 `.env.example`을 `.env`로 복사해 실제 토큰을 로컬에만 설정하고 `python bot.py`를 실행한다. 실제 토큰을 공유하거나 커밋하지 않는다.

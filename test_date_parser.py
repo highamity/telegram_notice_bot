@@ -1,6 +1,6 @@
 """Unit test for date_parser.py."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from date_parser import (
@@ -91,8 +91,10 @@ def test_schedule_input_parsing():
     assert dt.month == 9 and dt.day == 20 and dt.hour == 9 and dt.minute == 0
     assert content == "세미나"
 
-    dt, content = parse_schedule_input("2026-09-25 18:00 저녁 약속")
-    assert dt.year == 2026 and dt.month == 9 and dt.day == 25 and dt.hour == 18
+    future = datetime.now(KST).date() + timedelta(days=10)
+    dt, content = parse_schedule_input(f"{future.isoformat()} 18:00 저녁 약속")
+    assert dt.year == future.year and dt.month == future.month and dt.day == future.day
+    assert dt.hour == 18
     assert content == "저녁 약속"
 
     dt, content = parse_schedule_input("내일 10:00 치과")
