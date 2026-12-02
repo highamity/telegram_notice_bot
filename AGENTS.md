@@ -48,3 +48,16 @@ Docker 관련 변경 후에는 다음 빌드로 Dockerfile과 의존성 설치�
 ```powershell
 docker build -t telegram-notice-bot .
 ```
+
+## 배포 (NAS)
+
+운영 봇은 NAS(QNAP)에서 Docker로 실행되고, 소스 코드는 git 저장소(`origin/main`)와 연동되어 있다.
+
+- **로컬 수정은 커밋 후 푸시해야만 NAS에 반영된다.** 작업을 마치면 반드시 `git add` → `git commit` → `git push`까지 수행하고, 푸시 여부를 사용자에게 알린다.
+- NAS에서는 `git pull` 후 Docker 이미지를 다시 빌드하고 컨테이너를 재생성해야 한다. `Dockerfile`이 `bot.py` 등을 빌드 시점에 복사하므로 **컨테이너 재시작만으로는 코드가 갱신되지 않는다.**
+- `.env`, `notices.db`는 NAS에만 존재한다. 커밋하거나 로그에 노출하지 않는다.
+- 배포 반영 확인 예시:
+  ```bash
+  docker exec telegram-notice-bot grep -c "같이가" bot.py   # 0보다 크면 새 코드
+  docker logs --tail 50 telegram-notice-bot
+  ```
