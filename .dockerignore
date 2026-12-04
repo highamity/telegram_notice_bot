@@ -1,0 +1,14 @@
+.git
+.gitignore
+.gitattributes
+__pycache__/
+*.py[cod]
+*.db
+.env
+*.log
+test_*.py
+SCHEDULE_PLAN.md
+README.md
+AGENTS.md
+docker-compose.yml
+scripts/

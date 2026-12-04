@@ -1,0 +1,13 @@
+services:
+  bot:
+    build: .
+    image: telegram-notice-bot:latest
+    container_name: telegram-notice-bot
+    restart: unless-stopped
+    # NAS에만 존재하는 .env에서 TELEGRAM_BOT_TOKEN을 읽습니다.
+    # 이 파일이 없으면 `docker compose up`이 실패하므로 먼저 만들어 주세요.
+    env_file:
+      - .env
+    volumes:
+      # 기존 컨테이너와 같은 데이터 볼륨을 사용해야 notices.db가 유지됩니다.
+      - /share/Container/telegram_bot_data:/data
