@@ -36,6 +36,10 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
     level=logging.INFO,
 )
+# httpx는 INFO 레벨에서 요청 URL을 남기는데, 텔레그램 API URL에 봇 토큰이 포함된다.
+# 토큰이 로그에 노출되지 않도록 httpx/httpcore 로그를 경고 이상만 남긴다.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger("notice_bot")
 
 _default_db = Path(__file__).resolve().parent / "notices.db"

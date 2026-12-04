@@ -25,7 +25,7 @@
 - 텔레그램 메시지는 최대 길이를 넘을 수 있으므로 긴 공지 응답은 `_reply_long()`을 통해 나눠 전송한다.
 - DB 스키마 또는 쿼리를 바꿀 때에는 기존 `notices.db`가 있는 배포를 고려한다. 채팅 범위(`chat_id`)와 `(chat_id, key)` 고유성은 유지한다.
 - 동기 SQLite 호출을 텔레그램의 async 핸들러에서 직접 실행하지 않는다. `NoticeStore`의 락 및 `asyncio.to_thread()` 패턴을 유지한다.
-- `.env`, 봇 토큰, `*.db` 파일은 절대 커밋하거나 로그에 노출하지 않는다. `.env.example`에는 값이 아닌 형식만 둔다.
+- `.env`, 봇 토큰, `*.db` 파일은 절대 커밋하거나 로그에 노출하지 않는다. `.env.example`에는 값이 아닌 형식만 둔다. `httpx`/`httpcore` 로거는 INFO에서 요청 URL(토큰 포함)을 남기므로 WARNING 이상으로 유지한다.
 - 의존성을 추가하거나 버전 제약을 바꾸면 `requirements.txt`와 Docker 빌드가 함께 작동하는지 확인한다.
 
 ## 검증
