@@ -169,6 +169,7 @@ docker run -d --name telegram-notice-bot \
   ```
 
   변경이 없으면 `git ls-remote` 1회만 수행하고 즉시 종료하므로 부하는 거의 없습니다.
+  문서처럼 이미지에 들어가지 않는 파일만 바뀐 경우에는 코드를 받아오기만 하고 재빌드/재시작을 생략합니다.
 
 - **강제 재배포**(같은 커밋으로 이미지부터 다시 만들기):
 
@@ -191,6 +192,8 @@ docker run -d --name telegram-notice-bot \
     | grep '^TELEGRAM_BOT_TOKEN=' > .env
   chmod 600 .env
   ```
+
+- **토큰 교체 시**: `.env`의 값을 바꾼 뒤 `FORCE=1 sh scripts/nas_deploy.sh`로 컨테이너를 다시 만들어야 반영됩니다(환경변수는 컨테이너 생성 시에만 읽힘).
 
 ## 로컬 테스트 (Windows)
 

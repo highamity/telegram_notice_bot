@@ -85,6 +85,14 @@ if ! git merge --ff-only "origin/$BRANCH"; then
     exit 1
 fi
 
+# 이미지에 들어가는 파일이 바뀌지 않았다면(문서만 변경 등) 재빌드/재시작을 생략한다.
+if [ "${FORCE:-0}" != "1" ] && \
+    git diff --quiet "$LOCAL" HEAD -- Dockerfile requirements.txt \
+        bot.py storage.py date_parser.py fun_features.py; then
+    log "코드 변경 없음: $(git rev-parse --short HEAD) (재빌드 생략)"
+    exit 0
+fi
+
 if [ ! -f "$ENV_FILE" ]; then
     log "ERROR: $ENV_FILE 이 없습니다. TELEGRAM_BOT_TOKEN을 담은 .env를 먼저 만들어 주세요."
     exit 1
