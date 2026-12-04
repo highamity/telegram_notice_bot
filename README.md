@@ -168,6 +168,8 @@ docker run -d --name telegram-notice-bot \
   /bin/sh /share/CACHEDEV1_DATA/homes/highlucky/telegram_notice_bot/scripts/nas_deploy.sh
   ```
 
+  등록 경로: 제어판 → 시스템 → **작업 스케줄러** → 작업 생성 → **예약된 작업** → **사용자 정의 스크립트**, 주기 30분, 명령에 위 한 줄 입력.
+
   변경이 없으면 `git ls-remote` 1회만 수행하고 즉시 종료하므로 부하는 거의 없습니다.
   문서처럼 이미지에 들어가지 않는 파일만 바뀐 경우에는 코드를 받아오기만 하고 재빌드/재시작을 생략합니다.
 
