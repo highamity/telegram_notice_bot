@@ -151,45 +151,45 @@ docker run -d --name telegram-notice-bot \
   telegram-notice-bot
 ```
 
-### docker compose로 실행 (권장)
+### NAS 자동/요청 배포 (docker compose 불필요)
 
-저장소에 포함된 `docker-compose.yml`을 사용하면 위 명령을 대신할 수 있습니다. 토큰은 NAS의 `.env`에서 읽습니다.
+`scripts/nas_deploy.sh`는 `origin/main` 커밋이 바뀐 경우에만 이미지를 다시 빌드하고 컨테이너를 교체합니다. QNAP Container Station 기본 환경(docker CLI만 제공)에서 바로 동작합니다.
 
-```bash
-cd /share/.../telegram_notice_bot
-docker compose up -d --build      # 구버전 Container Station은 docker-compose up -d --build
-```
-
-기존 `docker run` 컨테이너에서 넘어올 때는 **한 번만** 이름을 비워 주세요.
-
-```bash
-docker rm -f telegram-notice-bot
-docker compose up -d --build
-```
-
-### NAS 자동/요청 배포
-
-`scripts/nas_deploy.sh`는 `origin/main` 커밋이 바뀐 경우에만 이미지를 다시 빌드하고 컨테이너를 교체합니다.
-
-- **요청 시 배포**: 로컬 PC에서 아래 한 줄을 실행하면 됩니다. (SSH 키 인증이 설정되어 있어야 함)
+- 토큰은 NAS의 `.env` 파일에서 읽습니다(`--env-file`). 저장소에는 커밋하지 않습니다.
+- **요청 시 배포**: 로컬 PC에서 아래 한 줄을 실행합니다. (SSH 키 인증 필요)
 
   ```bash
-  ssh nas "bash /share/.../telegram_notice_bot/scripts/nas_deploy.sh"
+  ssh nas "sh /share/CACHEDEV1_DATA/homes/highlucky/telegram_notice_bot/scripts/nas_deploy.sh"
   ```
 
-- **자동 배포**: QNAP **작업 스케줄러(Task Scheduler)** 에서 10~30분 간격으로 같은 스크립트를 등록합니다.
+- **자동 배포**: QNAP **작업 스케줄러(Task Scheduler)** 에 10~30분 간격으로 아래 스크립트를 등록합니다.
 
   ```sh
-  /bin/sh /share/.../telegram_notice_bot/scripts/nas_deploy.sh
+  /bin/sh /share/CACHEDEV1_DATA/homes/highlucky/telegram_notice_bot/scripts/nas_deploy.sh
   ```
 
   변경이 없으면 `git ls-remote` 1회만 수행하고 즉시 종료하므로 부하는 거의 없습니다.
 
+- **강제 재배포**(같은 커밋으로 이미지부터 다시 만들기):
+
+  ```bash
+  FORCE=1 sh scripts/nas_deploy.sh
+  ```
+
 - **확인**:
 
   ```bash
-  tail -n 20 /share/.../telegram_notice_bot/deploy.log
+  tail -n 20 /share/CACHEDEV1_DATA/homes/highlucky/telegram_notice_bot/deploy.log
   docker logs --tail 50 telegram-notice-bot
+  ```
+
+- **최초 1회 준비** (이미 운영 중인 NAS 기준): 실행 중인 컨테이너의 토큰을 `.env`로 옮기고 권한을 제한합니다.
+
+  ```bash
+  cd /share/CACHEDEV1_DATA/homes/highlucky/telegram_notice_bot
+  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' telegram-notice-bot \
+    | grep '^TELEGRAM_BOT_TOKEN=' > .env
+  chmod 600 .env
   ```
 
 ## 로컬 테스트 (Windows)
@@ -218,6 +218,5 @@ python bot.py
 - `date_parser.py` : 날짜/시간 파싱 및 디데이 계산 유틸리티
 - `requirements.txt` : 의존성 목록
 - `Dockerfile` : 컨테이너 빌드 설정
-- `docker-compose.yml` : NAS 실행/배포용 compose 설정
 - `scripts/nas_deploy.sh` : NAS에서 커밋 변경 감지 후 재빌드하는 배포 스크립트
 - `.env.example` : 환경변수 예시

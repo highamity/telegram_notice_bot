@@ -54,13 +54,13 @@ docker build -t telegram-notice-bot .
 운영 봇은 NAS(QNAP)에서 Docker로 실행되고, 소스 코드는 git 저장소(`origin/main`)와 연동되어 있다.
 
 - **로컬 수정은 커밋 후 푸시해야만 NAS에 반영된다.** 작업을 마치면 반드시 `git add` → `git commit` → `git push`까지 수행하고, 푸시 여부를 사용자에게 알린다.
-- NAS 배포는 `docker-compose.yml`과 `scripts/nas_deploy.sh`로 수행한다. 스크립트는 `origin/main` 커밋이 바뀐 경우에만 이미지를 다시 빌드하고 컨테이너를 교체한다.
-  - 요청 시 배포: 로컬에서 `ssh nas "bash <NAS 저장소 경로>/scripts/nas_deploy.sh"`
+- NAS 배포는 `scripts/nas_deploy.sh`로 수행한다. QNAP Container Station에는 docker compose가 없으므로 docker CLI를 직접 사용하고, 토큰은 NAS의 `.env`(`--env-file`)에서 읽는다. 스크립트는 `origin/main` 커밋이 바뀐 경우에만 이미지를 다시 빌드하고 컨테이너를 교체한다.
+  - 요청 시 배포: 로컬에서 `ssh nas "sh <NAS 저장소 경로>/scripts/nas_deploy.sh"`
   - 자동 배포: QNAP 작업 스케줄러에 위 스크립트를 10~30분 간격으로 등록
 - `Dockerfile`이 `bot.py` 등을 빌드 시점에 복사하므로 **컨테이너 재시작만으로는 코드가 갱신되지 않는다.** 반드시 이미지 재빌드 후 컨테이너를 재생성한다.
 - `.env`, `notices.db`는 NAS에만 존재한다. 커밋하거나 로그에 노출하지 않는다. `.dockerignore`가 이 파일들을 이미지에 넣지 않도록 막는다.
 - 배포 반영 확인 예시:
   ```bash
-  tail -n 20 /share/.../telegram_notice_bot/deploy.log
+  tail -n 20 <NAS 저장소 경로>/deploy.log
   docker logs --tail 50 telegram-notice-bot
   ```
