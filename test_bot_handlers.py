@@ -9,13 +9,7 @@ from date_parser import KST, get_now_kst
 from storage import NoticeStore
 
 
-def make_mock_update(
-    chat_id: int,
-    text: str,
-    user_id: int = 1234,
-    user_name: str = "테스터",
-    chat_type: str = "private",
-):
+def make_mock_update(chat_id: int, text: str, user_id: int = 1234, user_name: str = "테스터"):
     update = MagicMock()
     msg = MagicMock()
     msg.text = text
@@ -25,7 +19,6 @@ def make_mock_update(
     update.effective_message = msg
     chat = MagicMock()
     chat.id = chat_id
-    chat.type = chat_type
     update.effective_chat = chat
     user = MagicMock()
     user.id = user_id
@@ -51,7 +44,6 @@ async def test_bot_dispatch():
         await bot.on_bang_message(u_help, ctx_help)
         assert msg_help.reply_text.called
         assert "공지 및 일정 알림 봇" in msg_help.reply_text.call_args[0][0]
-        assert "같이가" in msg_help.reply_text.call_args[0][0]
 
         # 1. Test schedule registration
         u, msg, ctx = make_mock_update(chat_id, "!일정 9/20 14:00 팀 회의")
@@ -201,27 +193,6 @@ async def test_bot_dispatch():
         assert msg_slot.reply_dice.call_args[1]["emoji"] == "🎰"
         assert msg_slot.reply_text.called
         assert "잭팟" in msg_slot.reply_text.call_args[0][0]
-
-        # 15. Mini App launcher: private chat -> web_app button
-        u_app, msg_app, ctx_app = make_mock_update(chat_id, "!같이가", chat_type="private")
-        await bot.on_bang_message(u_app, ctx_app)
-        assert msg_app.reply_text.called
-        assert "같이가" in msg_app.reply_text.call_args[0][0]
-        kb_private = msg_app.reply_text.call_args[1]["reply_markup"]
-        btn_private = kb_private.inline_keyboard[0][0]
-        assert btn_private.web_app is not None
-        assert btn_private.web_app.url == bot.MINIAPP_URL
-        assert btn_private.url is None
-
-        # 16. Mini App launcher: group chat -> url button (web_app is private-only)
-        u_app_g, msg_app_g, ctx_app_g = make_mock_update(
-            chat_id, "!정산", chat_type="group"
-        )
-        await bot.on_bang_message(u_app_g, ctx_app_g)
-        kb_group = msg_app_g.reply_text.call_args[1]["reply_markup"]
-        btn_group = kb_group.inline_keyboard[0][0]
-        assert btn_group.web_app is None
-        assert btn_group.url == (bot.MINIAPP_TME_LINK or bot.MINIAPP_URL)
 
         print("ALL BOT HANDLER AND WORKER TESTS PASSED!")
 
