@@ -7,6 +7,33 @@ import sqlite3
 import threading
 from pathlib import Path
 
+MAX_NOTICE_LENGTH = 100_000
+
+
+def normalize_item(item: str) -> str:
+    """Trim and collapse inner whitespace so '  장보기  우유 ' == '장보기 우유'."""
+    return " ".join((item or "").split())
+
+
+def split_items(value: str) -> tuple[list[str], str]:
+    """Split a stored notice value into items, plus the separator to reuse."""
+    raw = (value or "").replace("\r\n", "\n").replace("\r", "\n")
+    if "," in raw:
+        sep = ", "
+        parts = raw.split(",")
+    elif "\n" in raw:
+        sep = "\n"
+        parts = raw.split("\n")
+    else:
+        sep = ", "
+        parts = [raw]
+    items = [normalize_item(part) for part in parts]
+    return [item for item in items if item], sep
+
+
+def join_items(items: list[str], sep: str) -> str:
+    return sep.join(items)
+
 
 class NoticeStore:
     def __init__(self, db_path: Path) -> None:
@@ -134,6 +161,145 @@ class NoticeStore:
                     (chat_id,),
                 ).fetchall()
                 return [str(r["key"]) for r in rows]
+            finally:
+                conn.close()
+
+    async def append_items(self, chat_id: int, key: str, items: list[str]) -> dict:
+        """Append items to a notice value, creating the key when missing.
+
+        Returns {"created", "too_long", "value", "added", "skipped"}.
+        The read-modify-write happens inside the store lock to avoid lost updates.
+        """
+        return await asyncio.to_thread(self._append_items_sync, chat_id, key, items)
+
+    def _append_items_sync(self, chat_id: int, key: str, items: list[str]) -> dict:
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT value FROM notices WHERE chat_id = ? AND key = ?",
+                    (chat_id, key),
+                ).fetchone()
+                created = row is None
+                current = str(row["value"]) if row else ""
+                existing, sep = split_items(current)
+                seen = {normalize_item(item) for item in existing}
+                added: list[str] = []
+                skipped: list[str] = []
+                for item in items:
+                    norm = normalize_item(item)
+                    if not norm:
+                        continue
+                    if norm in seen:
+                        skipped.append(norm)
+                        continue
+                    seen.add(norm)
+                    added.append(norm)
+
+                if not added:
+                    return {
+                        "created": False,
+                        "too_long": False,
+                        "value": current,
+                        "added": [],
+                        "skipped": skipped,
+                    }
+
+                merged = join_items(existing + added, sep)
+                if len(merged) > MAX_NOTICE_LENGTH:
+                    return {
+                        "created": created,
+                        "too_long": True,
+                        "value": current,
+                        "added": [],
+                        "skipped": skipped,
+                    }
+
+                conn.execute(
+                    """
+                    INSERT INTO notices (chat_id, key, value, updated_at)
+                    VALUES (?, ?, ?, datetime('now'))
+                    ON CONFLICT(chat_id, key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = datetime('now')
+                    """,
+                    (chat_id, key, merged),
+                )
+                conn.commit()
+                return {
+                    "created": created,
+                    "too_long": False,
+                    "value": merged,
+                    "added": added,
+                    "skipped": skipped,
+                }
+            finally:
+                conn.close()
+
+    async def remove_items(self, chat_id: int, key: str, items: list[str]) -> dict | None:
+        """Remove matching items from a notice value.
+
+        Returns None when the key does not exist, otherwise
+        {"value", "removed", "missing", "deleted"}. The key itself is deleted
+        when no items remain.
+        """
+        return await asyncio.to_thread(self._remove_items_sync, chat_id, key, items)
+
+    def _remove_items_sync(self, chat_id: int, key: str, items: list[str]) -> dict | None:
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT value FROM notices WHERE chat_id = ? AND key = ?",
+                    (chat_id, key),
+                ).fetchone()
+                if row is None:
+                    return None
+
+                existing, sep = split_items(str(row["value"]))
+                remaining = list(existing)
+                removed: list[str] = []
+                missing: list[str] = []
+                for item in items:
+                    norm = normalize_item(item)
+                    if not norm:
+                        continue
+                    for idx, candidate in enumerate(remaining):
+                        if normalize_item(candidate) == norm:
+                            removed.append(remaining.pop(idx))
+                            break
+                    else:
+                        missing.append(norm)
+
+                deleted = False
+                value: str | None
+                if remaining:
+                    value = join_items(remaining, sep)
+                    conn.execute(
+                        """
+                        UPDATE notices SET value = ?, updated_at = datetime('now')
+                        WHERE chat_id = ? AND key = ?
+                        """,
+                        (value, chat_id, key),
+                    )
+                    conn.commit()
+                elif removed:
+                    conn.execute(
+                        "DELETE FROM notices WHERE chat_id = ? AND key = ?",
+                        (chat_id, key),
+                    )
+                    conn.commit()
+                    deleted = True
+                    value = None
+                else:
+                    value = str(row["value"])
+
+                return {
+                    "value": value,
+                    "removed": removed,
+                    "missing": missing,
+                    "deleted": deleted,
+                }
             finally:
                 conn.close()
 

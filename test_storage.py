@@ -78,6 +78,77 @@ async def test_storage():
         assert del_dday_ok is True
         assert len(await store.list_ddays(123)) == 1
 
+        # 4. Append / remove notice items
+        await store.put(123, "장보기", "사과")
+        res = await store.append_items(123, "장보기", ["우유"])
+        assert res["created"] is False
+        assert res["added"] == ["우유"]
+        assert res["skipped"] == []
+        assert res["value"] == "사과, 우유"
+
+        # Whitespace-insensitive duplicate is skipped
+        res = await store.append_items(123, "장보기", ["  우유 "])
+        assert res["added"] == []
+        assert res["skipped"] == ["우유"]
+        assert await store.get(123, "장보기") == "사과, 우유"
+
+        # Multiple items at once, comma format kept
+        res = await store.append_items(123, "장보기", ["계란", "두부"])
+        assert res["value"] == "사과, 우유, 계란, 두부"
+
+        # Missing key is created
+        res = await store.append_items(123, "신규", ["하나", "둘"])
+        assert res["created"] is True
+        assert res["value"] == "하나, 둘"
+
+        # Exact removal (whitespace tolerated)
+        res = await store.remove_items(123, "장보기", ["사과"])
+        assert res["removed"] == ["사과"]
+        assert res["missing"] == []
+        assert res["deleted"] is False
+        assert res["value"] == "우유, 계란, 두부"
+
+        # Partial match must not remove
+        res = await store.remove_items(123, "장보기", ["우유 1개"])
+        assert res["removed"] == []
+        assert res["missing"] == ["우유 1개"]
+        assert res["value"] == "우유, 계란, 두부"
+
+        # Whitespace variant removes the stored item
+        res = await store.remove_items(123, "장보기", ["  우유  "])
+        assert res["removed"] == ["우유"]
+        assert res["value"] == "계란, 두부"
+
+        # Unknown key on remove
+        assert await store.remove_items(123, "없는키", ["x"]) is None
+
+        # Multi-line notices keep newline format
+        await store.put(123, "할일", "청소\n빨래")
+        res = await store.append_items(123, "할일", ["설거지"])
+        assert res["value"] == "청소\n빨래\n설거지"
+        res = await store.remove_items(123, "할일", ["빨래"])
+        assert res["value"] == "청소\n설거지"
+
+        # Removing the last item deletes the key
+        res = await store.remove_items(123, "신규", ["하나", "둘"])
+        assert res["deleted"] is True
+        assert res["value"] is None
+        assert await store.get(123, "신규") is None
+
+        # Chats stay isolated
+        res = await store.append_items(999, "장보기", ["양파"])
+        assert res["created"] is True
+        assert res["value"] == "양파"
+        assert await store.get(123, "장보기") == "계란, 두부"
+
+        # Length limit is enforced
+        long_text = "가" * 100_000
+        await store.put(123, "긴공지", long_text)
+        res = await store.append_items(123, "긴공지", ["추가"])
+        assert res["too_long"] is True
+        assert res["added"] == []
+        assert await store.get(123, "긴공지") == long_text
+
         print("ALL STORAGE TESTS PASSED!")
 
 

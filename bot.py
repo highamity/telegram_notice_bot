@@ -28,7 +28,7 @@ from date_parser import (
     parse_schedule_input,
 )
 from fun_features import format_poker_result, get_daily_fortune
-from storage import NoticeStore
+from storage import MAX_NOTICE_LENGTH, NoticeStore
 
 load_dotenv()
 
@@ -59,6 +59,37 @@ def _parse_memory_message(text: str) -> tuple[str | None, str | None]:
     return key, value if value else None
 
 
+_ITEM_ADD_CMD = "!추가"
+_ITEM_REMOVE_CMD = "!빼기"
+_ITEM_COMMANDS = (_ITEM_ADD_CMD, _ITEM_REMOVE_CMD)
+
+
+def _split_item_input(text: str) -> list[str]:
+    """Split '우유, 계란' or newline-separated input into normalized items.
+
+    Double quotes let an item keep a comma, e.g. "우유, 1L".
+    """
+    chunks: list[str] = []
+    buf: list[str] = []
+    in_quote = False
+    for ch in text or "":
+        if ch in ('"', "“", "”"):
+            in_quote = not in_quote
+        elif not in_quote and ch in (",", "\n", "\r"):
+            chunks.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    chunks.append("".join(buf))
+
+    items: list[str] = []
+    for chunk in chunks:
+        norm = " ".join(chunk.split())
+        if norm:
+            items.append(norm)
+    return items
+
+
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     text = (
         "📌 공지 및 일정 알림 봇 (이 채팅방 전용)\n\n"
@@ -67,7 +98,9 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "• (답장 후) !기억 <키> — 답장 메시지 본문 저장\n"
         "• !<키> — 저장된 공지 또는 디데이/기념일 조회\n"
         "• !목록 — 공지 키 목록\n"
-        "• !삭제 <키> — 공지 삭제\n\n"
+        "• !삭제 <키> — 공지 삭제\n"
+        "• !추가 <키> <항목...> — 공지 끝에 항목 추가 (쉼표/줄바꿈으로 여러 개)\n"
+        "• !빼기 <키> <항목...> — 공지에서 항목 제거 (정확히 일치하는 항목)\n\n"
         "【일정 알림】\n"
         "• !일정 <날짜/시간> <내용> (순서 앞뒤 상관없음)\n"
         "  예: !일정 9/20 14:00 팀 회의 (또는 !일정 팀 회의 9/20 14:00)\n"
@@ -127,12 +160,92 @@ async def cmd_save(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await msg.reply_text("No content. Use !기억 <key> <text...> or reply then !기억 <key>.")
         return
 
-    if len(value) > 100_000:
+    if len(value) > MAX_NOTICE_LENGTH:
         await msg.reply_text("Text is too long. Please shorten it.")
         return
 
     await STORE.put(chat.id, key, value)
     await msg.reply_text(f"Saved: {key}")
+
+
+async def cmd_add_items(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await _handle_item_update(update, add=True)
+
+
+async def cmd_remove_items(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await _handle_item_update(update, add=False)
+
+
+async def _handle_item_update(update: Update, add: bool) -> None:
+    msg = update.effective_message
+    chat = update.effective_chat
+    if msg is None or chat is None:
+        return
+
+    raw = (msg.text or "").strip()
+    parts = raw.split(maxsplit=2)
+    cmd = parts[0] if parts and parts[0] in _ITEM_COMMANDS else (
+        _ITEM_ADD_CMD if add else _ITEM_REMOVE_CMD
+    )
+    if len(parts) < 3 or not parts[1].strip():
+        await msg.reply_text(
+            f"사용법: {cmd} <키> <항목...>\n예: {cmd} 장보기 우유, 계란"
+        )
+        return
+
+    key = parts[1].strip()
+    items = _split_item_input(parts[2])
+    if not items:
+        await msg.reply_text(
+            f"사용법: {cmd} <키> <항목...>\n예: {cmd} 장보기 우유, 계란"
+        )
+        return
+
+    if add:
+        result = await STORE.append_items(chat.id, key, items)
+        if result["too_long"]:
+            await msg.reply_text(
+                f"⚠️ 항목을 추가하면 공지가 너무 길어집니다 (최대 {MAX_NOTICE_LENGTH:,}자).\n"
+                "기존 내용은 그대로 두었습니다."
+            )
+            return
+        if not result["added"]:
+            await msg.reply_text(
+                f"ℹ️ '{key}'에 이미 있는 항목입니다: {', '.join(result['skipped'])}"
+            )
+            return
+
+        if result["created"]:
+            lines = [f"✅ '{key}' 공지를 새로 만들고 {len(result['added'])}개 추가했습니다."]
+        else:
+            lines = [f"✅ '{key}'에 {len(result['added'])}개 추가했습니다."]
+        lines.append(f"➕ {', '.join(result['added'])}")
+        if result["skipped"]:
+            lines.append(f"ℹ️ 이미 있음: {', '.join(result['skipped'])}")
+        lines.extend(["", f"📋 {key}", result["value"]])
+    else:
+        result = await STORE.remove_items(chat.id, key, items)
+        if result is None:
+            await msg.reply_text(f"'{key}' 공지를 찾을 수 없습니다.")
+            return
+        if not result["removed"]:
+            await msg.reply_text(
+                f"ℹ️ '{key}'에서 찾을 수 없는 항목입니다: {', '.join(result['missing'])}"
+            )
+            return
+
+        lines = [
+            f"🗑️ '{key}'에서 {len(result['removed'])}개 제거했습니다.",
+            f"➖ {', '.join(result['removed'])}",
+        ]
+        if result["missing"]:
+            lines.append(f"ℹ️ 찾을 수 없음: {', '.join(result['missing'])}")
+        if result["deleted"]:
+            lines.append("📭 남은 항목이 없어 공지를 삭제했습니다.")
+        else:
+            lines.extend(["", f"📋 {key}", result["value"]])
+
+    await _reply_long(msg, "\n".join(lines))
 
 
 async def cmd_get(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -459,6 +572,11 @@ async def on_bang_message(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     if raw.startswith("!기억"):
         await cmd_save(update, context)
+        return
+
+    if raw.split(maxsplit=1)[0] in _ITEM_COMMANDS:
+        cmd_token = raw.split(maxsplit=1)[0]
+        await _handle_item_update(update, add=cmd_token == _ITEM_ADD_CMD)
         return
 
     if raw == "!일정목록":

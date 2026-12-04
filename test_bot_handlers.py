@@ -194,6 +194,79 @@ async def test_bot_dispatch():
         assert msg_slot.reply_text.called
         assert "잭팟" in msg_slot.reply_text.call_args[0][0]
 
+        # 15. Notice items: !추가 / !빼기
+        u, msg, ctx = make_mock_update(chat_id, "!기억 장보기 사과")
+        await bot.on_bang_message(u, ctx)
+        assert "Saved" in msg.reply_text.call_args[0][0]
+
+        u, msg, ctx = make_mock_update(chat_id, "!추가 장보기 우유, 계란")
+        await bot.on_bang_message(u, ctx)
+        reply = msg.reply_text.call_args[0][0]
+        assert "2개 추가했습니다" in reply
+        assert "사과, 우유, 계란" in reply
+
+        # Duplicate add is reported, not repeated
+        u, msg, ctx = make_mock_update(chat_id, "!추가 장보기 우유")
+        await bot.on_bang_message(u, ctx)
+        reply = msg.reply_text.call_args[0][0]
+        assert "이미 있는 항목" in reply
+        assert await bot.STORE.get(chat_id, "장보기") == "사과, 우유, 계란"
+
+        # Remove exact item
+        u, msg, ctx = make_mock_update(chat_id, "!빼기 장보기 사과")
+        await bot.on_bang_message(u, ctx)
+        reply = msg.reply_text.call_args[0][0]
+        assert "1개 제거했습니다" in reply
+        assert "우유, 계란" in reply
+
+        # Remaining list is unchanged for lookup
+        u, msg, ctx = make_mock_update(chat_id, "!장보기")
+        await bot.on_bang_message(u, ctx)
+        assert msg.reply_text.call_args[0][0] == "우유, 계란"
+
+        # Missing key on add is created
+        u, msg, ctx = make_mock_update(chat_id, "!추가 새키 첫항목")
+        await bot.on_bang_message(u, ctx)
+        assert "새로 만들고" in msg.reply_text.call_args[0][0]
+        assert await bot.STORE.get(chat_id, "새키") == "첫항목"
+
+        # Removing the last item deletes the notice
+        u, msg, ctx = make_mock_update(chat_id, "!빼기 새키 첫항목")
+        await bot.on_bang_message(u, ctx)
+        assert "공지를 삭제했습니다" in msg.reply_text.call_args[0][0]
+        assert await bot.STORE.get(chat_id, "새키") is None
+
+        # Missing item / missing key
+        u, msg, ctx = make_mock_update(chat_id, "!빼기 장보기 없는항목")
+        await bot.on_bang_message(u, ctx)
+        assert "찾을 수 없는 항목" in msg.reply_text.call_args[0][0]
+
+        u, msg, ctx = make_mock_update(chat_id, "!빼기 없는키 항목")
+        await bot.on_bang_message(u, ctx)
+        assert "공지를 찾을 수 없습니다" in msg.reply_text.call_args[0][0]
+
+        # Usage errors
+        u, msg, ctx = make_mock_update(chat_id, "!추가")
+        await bot.on_bang_message(u, ctx)
+        assert "사용법" in msg.reply_text.call_args[0][0]
+
+        u, msg, ctx = make_mock_update(chat_id, "!빼기 장보기")
+        await bot.on_bang_message(u, ctx)
+        assert "사용법" in msg.reply_text.call_args[0][0]
+
+        # Quoted item keeps its comma
+        assert bot._split_item_input('"우유, 1L", 계란') == ["우유, 1L", "계란"]
+        # Apostrophes are plain text, not quote markers
+        assert bot._split_item_input("It's fine") == ["It's fine"]
+
+        # Length limit keeps the original value
+        long_text = "가" * 100_000
+        await bot.STORE.put(chat_id, "긴공지", long_text)
+        u, msg, ctx = make_mock_update(chat_id, "!추가 긴공지 추가항목")
+        await bot.on_bang_message(u, ctx)
+        assert "너무 길어집니다" in msg.reply_text.call_args[0][0]
+        assert await bot.STORE.get(chat_id, "긴공지") == long_text
+
         print("ALL BOT HANDLER AND WORKER TESTS PASSED!")
 
 
